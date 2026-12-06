@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/rootContainer" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg_primary">
-    <androidx.camera.view.PreviewView android:id="@+id/previewView" android:layout_width="match_parent" android:layout_height="match_parent" app:scaleType="fillCenter" />
+    <androidx.camera.view.PreviewView android:id="@+id/previewView" android:layout_width="match_parent" android:layout_height="match_parent" app:scaleType="fillCenter" app:implementationMode="compatible" />
     <FrameLayout android:id="@+id/opticalOverlay" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/optical_red_overlay" android:visibility="gone">
         <View android:id="@+id/opticalReticle" android:layout_width="180dp" android:layout_height="180dp" android:layout_gravity="center" android:background="@drawable/bg_optical_reticle" />
     </FrameLayout>
@@ -22,6 +22,7 @@
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
                 <com.google.android.material.button.MaterialButton android:id="@+id/btnOptical" android:layout_width="0dp" android:layout_height="46dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:text="@string/btn_optical_on" android:textColor="@color/text_primary" android:textSize="12sp" app:backgroundTint="@color/bg_surface_elevated" app:cornerRadius="12dp" app:icon="@drawable/ic_lens_scan" app:iconTint="@color/optical_red_bright" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnNight" android:layout_width="0dp" android:layout_height="46dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:text="@string/btn_night_on" android:textColor="@color/night_vision_bright" android:textSize="11sp" app:backgroundTint="@color/bg_surface_elevated" app:cornerRadius="12dp" />
                 <com.google.android.material.button.MaterialButton android:id="@+id/btnTorch" android:layout_width="0dp" android:layout_height="46dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:text="@string/btn_torch" android:textColor="@color/text_primary" android:textSize="12sp" app:backgroundTint="@color/bg_surface_elevated" app:cornerRadius="12dp" />
                 <com.google.android.material.button.MaterialButton android:id="@+id/btnSwitchCam" android:layout_width="0dp" android:layout_height="46dp" android:layout_weight="1" android:text="@string/btn_switch_cam" android:textColor="@color/text_primary" android:textSize="12sp" app:backgroundTint="@color/bg_surface_elevated" app:cornerRadius="12dp" app:icon="@drawable/ic_camera_switch" app:iconTint="@color/accent_cyan" />
             </LinearLayout>

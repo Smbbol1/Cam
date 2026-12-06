@@ -6,16 +6,24 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.hardware.camera2.CaptureRequest
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Range
 import android.util.Rational
 import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
@@ -41,6 +49,7 @@ class MainActivity : AppCompatActivity() {
 
     private var lensFacing = CameraSelector.LENS_FACING_BACK
     private var isOpticalRedActive = false
+    private var isNightVisionActive = false
     private var isTorchEnabled = false
     private var secondsElapsed = 0L
 
@@ -91,7 +100,14 @@ class MainActivity : AppCompatActivity() {
         binding.btnPip.setOnClickListener { enterPipWindow() }
         binding.btnOptical.setOnClickListener {
             isOpticalRedActive = !isOpticalRedActive
-            updateOpticalOverlay()
+            if (isOpticalRedActive) isNightVisionActive = false
+            updateVisualModes()
+        }
+        binding.btnNight.setOnClickListener {
+            isNightVisionActive = !isNightVisionActive
+            if (isNightVisionActive) isOpticalRedActive = false
+            updateVisualModes()
+            if (activeRecording == null) startCamera()
         }
         binding.btnTorch.setOnClickListener {
             val cam = camera ?: return@setOnClickListener
@@ -118,28 +134,74 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateOpticalOverlay() {
-        val visible = if (isOpticalRedActive) View.VISIBLE else View.GONE
-        binding.opticalOverlay.visibility = visible
-        binding.tvOpticalHint.visibility = visible
+    private fun updateVisualModes() {
+        val redVis = if (isOpticalRedActive) View.VISIBLE else View.GONE
+        binding.opticalOverlay.visibility = redVis
+        binding.tvOpticalHint.visibility = redVis
         binding.btnOptical.text = getString(
             if (isOpticalRedActive) R.string.btn_optical_off else R.string.btn_optical_on
         )
+        binding.btnNight.text = getString(
+            if (isNightVisionActive) R.string.btn_night_off else R.string.btn_night_on
+        )
+        if (isNightVisionActive) {
+            val bwMatrix = ColorMatrix().apply { setSaturation(0f) }
+            val contrast = 1.65f
+            val brightness = 42f
+            val boostMatrix = ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, brightness,
+                    0f, contrast, 0f, 0f, brightness,
+                    0f, 0f, contrast, 0f, brightness,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            bwMatrix.postConcat(boostMatrix)
+            val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(bwMatrix) }
+            binding.previewView.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
+        } else {
+            binding.previewView.setLayerType(View.LAYER_TYPE_NONE, null)
+        }
+        applyExposureBoost()
         if (activeRecording == null) {
-            binding.tvStatus.text = getString(
-                if (isOpticalRedActive) R.string.status_optical else R.string.status_ready
-            )
-            binding.statusDot.setBackgroundColor(
-                getColor(if (isOpticalRedActive) R.color.optical_red_bright else R.color.accent_cyan)
-            )
+            when {
+                isNightVisionActive -> {
+                    binding.tvStatus.text = getString(R.string.status_night)
+                    binding.statusDot.setBackgroundColor(getColor(R.color.night_vision_bright))
+                }
+                isOpticalRedActive -> {
+                    binding.tvStatus.text = getString(R.string.status_optical)
+                    binding.statusDot.setBackgroundColor(getColor(R.color.optical_red_bright))
+                }
+                else -> {
+                    binding.tvStatus.text = getString(R.string.status_ready)
+                    binding.statusDot.setBackgroundColor(getColor(R.color.accent_cyan))
+                }
+            }
         }
     }
 
+    private fun applyExposureBoost() {
+        val cam = camera ?: return
+        val range = cam.cameraInfo.exposureState.exposureCompensationRange
+        if (range.upper > 0) {
+            cam.cameraControl.setExposureCompensationIndex(if (isNightVisionActive) range.upper else 0)
+        }
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
     private fun startCamera() {
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
             val provider = providerFuture.get()
-            val preview = Preview.Builder().build().also {
+            val previewBuilder = Preview.Builder()
+            if (isNightVisionActive) {
+                Camera2Interop.Extender(previewBuilder).setCaptureRequestOption(
+                    CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                    Range(8, 15)
+                )
+            }
+            val preview = previewBuilder.build().also {
                 it.setSurfaceProvider(binding.previewView.surfaceProvider)
             }
             val recorder = Recorder.Builder()
@@ -150,6 +212,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, selector, preview, videoCapture)
+                applyExposureBoost()
             } catch (ex: Exception) {
                 Toast.makeText(this, "Error camara: ${ex.message}", Toast.LENGTH_SHORT).show()
             }
@@ -194,7 +257,7 @@ class MainActivity : AppCompatActivity() {
                     activeRecording = null
                     stopService(Intent(this, RecordingService::class.java))
                     binding.btnRecord.text = getString(R.string.btn_record_start)
-                    updateOpticalOverlay()
+                    updateVisualModes()
                     if (!event.hasError()) {
                         Toast.makeText(this, "Video guardado en Movies/Camtwo", Toast.LENGTH_SHORT).show()
                     }

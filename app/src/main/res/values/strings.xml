@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">Camtwo</string>
     <string name="subtitle_mode">VISOR DUAL PIP Y DETECTOR OPTICO</string>
@@ -19,4 +19,7 @@
     <string name="crash_title">Informe de Diagnostico Camtwo</string>
     <string name="crash_copy">Copiar Reporte</string>
     <string name="crash_restart">Reiniciar App</string>
+    <string name="status_night">VISION NOCTURNA B/N ACTIVA</string>
+    <string name="btn_night_on">Nocturna B/N</string>
+    <string name="btn_night_off">B/N ON</string>
 </resources>
