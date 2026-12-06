@@ -21,6 +21,7 @@ import android.util.Rational
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -167,13 +168,34 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        binding.previewView.setOnTouchListener { _, event ->
+        binding.rootContainer.setOnTouchListener { _, event ->
             scaleDetector.onTouchEvent(event)
             if (event.action == MotionEvent.ACTION_UP && !scaleDetector.isInProgress) {
                 focusAndMeterAt(event.x, event.y)
             }
             true
         }
+
+        binding.btnMaxZoom.setOnClickListener {
+            val cam = camera ?: return@setOnClickListener
+            val zState = cam.cameraInfo.zoomState.value ?: return@setOnClickListener
+            val target = if (zState.zoomRatio < zState.maxZoomRatio - 0.1f) {
+                zState.maxZoomRatio
+            } else {
+                zState.minZoomRatio
+            }
+            cam.cameraControl.setZoomRatio(target)
+        }
+
+        binding.seekZoom.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val cam = camera ?: return
+                cam.cameraControl.setLinearZoom(progress / 100f)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
     }
 
     private fun focusAndMeterAt(x: Float, y: Float) {
@@ -287,6 +309,7 @@ class MainActivity : AppCompatActivity() {
                 camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
                 camera?.cameraInfo?.zoomState?.observe(this) { zState ->
                     binding.tvZoomBadge.text = String.format(Locale.US, "%.1fx", zState.zoomRatio)
+                    binding.seekZoom.progress = (zState.linearZoom * 100f).toInt()
                 }
                 applyExposureBoost()
             } catch (ex: Exception) {
