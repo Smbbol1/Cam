@@ -1,6 +1,7 @@
 package com.example.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.PictureInPictureParams
 import android.content.ContentValues
 import android.content.Intent
@@ -17,6 +18,8 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.util.Range
 import android.util.Rational
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +29,9 @@ import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.MediaStoreOutputOptions
@@ -39,10 +45,12 @@ import androidx.core.content.ContextCompat
 import com.example.app.databinding.ActivityMainBinding
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private var imageCapture: ImageCapture? = null
     private var videoCapture: VideoCapture<Recorder>? = null
     private var activeRecording: Recording? = null
     private var camera: Camera? = null
@@ -79,6 +87,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setupButtons()
+        setupTouchGestures()
         requestRequiredPermissions()
     }
 
@@ -97,6 +106,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnRecord.setOnClickListener {
             if (activeRecording != null) stopVideoRecording() else startVideoRecording()
         }
+        binding.btnPhoto.setOnClickListener { takePhoto() }
         binding.btnPip.setOnClickListener { enterPipWindow() }
         binding.btnOptical.setOnClickListener {
             isOpticalRedActive = !isOpticalRedActive
@@ -132,6 +142,66 @@ class MainActivity : AppCompatActivity() {
             isTorchEnabled = false
             startCamera()
         }
+        binding.tvZoomBadge.setOnClickListener {
+            val cam = camera ?: return@setOnClickListener
+            val zState = cam.cameraInfo.zoomState.value ?: return@setOnClickListener
+            val nextZoom = when {
+                zState.zoomRatio < 2.0f && zState.maxZoomRatio >= 2.0f -> 2.0f
+                zState.zoomRatio < zState.maxZoomRatio - 0.2f -> zState.maxZoomRatio
+                else -> zState.minZoomRatio
+            }
+            cam.cameraControl.setZoomRatio(nextZoom)
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupTouchGestures() {
+        val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val cam = camera ?: return false
+                val zState = cam.cameraInfo.zoomState.value ?: return false
+                val target = (zState.zoomRatio * detector.scaleFactor)
+                    .coerceIn(zState.minZoomRatio, zState.maxZoomRatio)
+                cam.cameraControl.setZoomRatio(target)
+                return true
+            }
+        })
+
+        binding.previewView.setOnTouchListener { _, event ->
+            scaleDetector.onTouchEvent(event)
+            if (event.action == MotionEvent.ACTION_UP && !scaleDetector.isInProgress) {
+                focusAndMeterAt(event.x, event.y)
+            }
+            true
+        }
+    }
+
+    private fun focusAndMeterAt(x: Float, y: Float) {
+        val cam = camera ?: return
+        val point = binding.previewView.meteringPointFactory.createPoint(x, y)
+        val action = FocusMeteringAction.Builder(
+            point,
+            FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB
+        ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+
+        cam.cameraControl.startFocusAndMetering(action)
+
+        val half = binding.focusRing.width / 2f
+        binding.focusRing.x = x - half
+        binding.focusRing.y = y - half
+        binding.focusRing.visibility = View.VISIBLE
+        binding.focusRing.animate().cancel()
+        binding.focusRing.scaleX = 1.25f
+        binding.focusRing.scaleY = 1.25f
+        binding.focusRing.alpha = 1f
+        binding.focusRing.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(180L)
+            .withEndAction {
+                binding.focusRing.postDelayed({ binding.focusRing.visibility = View.GONE }, 900L)
+            }
+            .start()
     }
 
     private fun updateVisualModes() {
@@ -204,6 +274,9 @@ class MainActivity : AppCompatActivity() {
             val preview = previewBuilder.build().also {
                 it.setSurfaceProvider(binding.previewView.surfaceProvider)
             }
+            imageCapture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .build()
             val recorder = Recorder.Builder()
                 .setQualitySelector(QualitySelector.from(Quality.HD))
                 .build()
@@ -211,12 +284,43 @@ class MainActivity : AppCompatActivity() {
             val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
             try {
                 provider.unbindAll()
-                camera = provider.bindToLifecycle(this, selector, preview, videoCapture)
+                camera = provider.bindToLifecycle(this, selector, preview, imageCapture, videoCapture)
+                camera?.cameraInfo?.zoomState?.observe(this) { zState ->
+                    binding.tvZoomBadge.text = String.format(Locale.US, "%.1fx", zState.zoomRatio)
+                }
                 applyExposureBoost()
             } catch (ex: Exception) {
                 Toast.makeText(this, "Error camara: ${ex.message}", Toast.LENGTH_SHORT).show()
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun takePhoto() {
+        val capture = imageCapture ?: return
+        val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "Camtwo_IMG_$name")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Camtwo")
+        }
+        val outputOptions = ImageCapture.OutputFileOptions.Builder(
+            contentResolver,
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            values
+        ).build()
+
+        capture.takePicture(
+            outputOptions,
+            ContextCompat.getMainExecutor(this),
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    Toast.makeText(this@MainActivity, "Foto guardada en Pictures/Camtwo", Toast.LENGTH_SHORT).show()
+                }
+                override fun onError(exc: ImageCaptureException) {
+                    Toast.makeText(this@MainActivity, "Error foto: ${exc.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
     }
 
     private fun startVideoRecording() {

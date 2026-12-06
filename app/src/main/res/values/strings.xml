@@ -22,4 +22,5 @@
     <string name="status_night">VISION NOCTURNA B/N ACTIVA</string>
     <string name="btn_night_on">Nocturna B/N</string>
     <string name="btn_night_off">B/N ON</string>
+    <string name="btn_photo">Foto</string>
 </resources>
