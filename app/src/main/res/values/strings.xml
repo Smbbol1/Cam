@@ -1,12 +1,22 @@
-<?xml version='1.0' encoding='utf-8'?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Lintecam</string>
-    <string name="greeting_text">hola</string>
-    <string name="status_glow_active">GLOW VERDE ACTIVO</string>
-    <string name="btn_toggle_glow">Alternar Intensidad Glow</string>
-    <string name="crash_title">Reporte de Error Detectado</string>
-    <string name="crash_subtitle">Lintecam capturo una excepcion inesperada.</string>
-    <string name="btn_copy_error">Copiar Reporte al Portapapeles</string>
-    <string name="btn_restart_app">Reiniciar Aplicacion</string>
-    <string name="msg_copied">Reporte copiado al portapapeles</string>
+    <string name="app_name">Camtwo</string>
+    <string name="subtitle_mode">VISOR DUAL PIP Y DETECTOR OPTICO</string>
+    <string name="status_ready">LISTO PARA GRABAR</string>
+    <string name="status_recording">GRABANDO EN VIVO</string>
+    <string name="status_optical">INSPECCION OPTICA ROJA ACTIVA</string>
+    <string name="btn_record_start">Grabar Video</string>
+    <string name="btn_record_stop">Detener Video</string>
+    <string name="btn_pip">Ventana PiP</string>
+    <string name="btn_optical_on">Filtro Rojo</string>
+    <string name="btn_optical_off">Vista Normal</string>
+    <string name="btn_torch">Linterna</string>
+    <string name="btn_switch_cam">Alternar Lente</string>
+    <string name="hint_optical">Apunta a puntos sospechosos y observa destellos puntuales o luces IR.</string>
+    <string name="notif_channel_name">Grabacion Continua Camtwo</string>
+    <string name="notif_title">Camtwo grabando en segundo plano</string>
+    <string name="notif_text">Toca para volver al visor principal o ventana PiP.</string>
+    <string name="crash_title">Informe de Diagnostico Camtwo</string>
+    <string name="crash_copy">Copiar Reporte</string>
+    <string name="crash_restart">Reiniciar App</string>
 </resources>

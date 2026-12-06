@@ -15,10 +15,17 @@ class AppController : Application() {
             try {
                 val sw = StringWriter()
                 throwable.printStackTrace(PrintWriter(sw))
-                val report = "Thread: ${thread.name}\n\n$sw"
+                val report = buildString {
+                    appendLine("=== CAMTWO CRASH REPORT ===")
+                    appendLine("Thread: ${thread.name}")
+                    appendLine("Exception: ${throwable.javaClass.name}")
+                    appendLine("Message: ${throwable.message}")
+                    appendLine("--- STACK TRACE ---")
+                    append(sw.toString())
+                }
                 val intent = Intent(this, CrashActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                    putExtra("CRASH_REPORT", report)
+                    putExtra(CrashActivity.EXTRA_CRASH_LOG, report)
                 }
                 startActivity(intent)
                 Process.killProcess(Process.myPid())

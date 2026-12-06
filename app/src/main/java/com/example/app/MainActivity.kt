@@ -1,42 +1,240 @@
 package com.example.app
 
+import android.Manifest
+import android.app.PictureInPictureParams
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
-import android.view.animation.AlphaAnimation
-import android.view.animation.Animation
-import android.widget.RelativeLayout
-import android.widget.TextView
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.util.Rational
+import android.view.View
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
-import com.google.android.material.button.MaterialButton
+import com.example.app.databinding.ActivityMainBinding
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
-    private var highGlow = true
+
+    private lateinit var binding: ActivityMainBinding
+    private var videoCapture: VideoCapture<Recorder>? = null
+    private var activeRecording: Recording? = null
+    private var camera: Camera? = null
+
+    private var lensFacing = CameraSelector.LENS_FACING_BACK
+    private var isOpticalRedActive = false
+    private var isTorchEnabled = false
+    private var secondsElapsed = 0L
+
+    private val timerHandler = Handler(Looper.getMainLooper())
+    private val timerRunnable = object : Runnable {
+        override fun run() {
+            secondsElapsed++
+            val mins = secondsElapsed / 60
+            val secs = secondsElapsed % 60
+            binding.tvTimer.text = String.format(Locale.US, "%02d:%02d", mins, secs)
+            timerHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        if (grants[Manifest.permission.CAMERA] == true) {
+            startCamera()
+        } else {
+            Toast.makeText(this, "Permiso de camara requerido", Toast.LENGTH_LONG).show()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        setupButtons()
+        requestRequiredPermissions()
+    }
 
-        val root = findViewById<RelativeLayout>(R.id.rootGreenContainer)
-        val tvHola = findViewById<TextView>(R.id.tvHolaCenter)
-        val tvBadge = findViewById<TextView>(R.id.tvGlowBadge)
-        val btnToggle = findViewById<MaterialButton>(R.id.btnToggleGlow)
-
-        val pulse = AlphaAnimation(0.88f, 1.0f).apply {
-            duration = 1400
-            repeatMode = Animation.REVERSE
-            repeatCount = Animation.INFINITE
+    private fun requestRequiredPermissions() {
+        val perms = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        tvHola.startAnimation(pulse)
+        val missing = perms.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) startCamera() else permissionLauncher.launch(missing.toTypedArray())
+    }
 
-        btnToggle.setOnClickListener {
-            highGlow = !highGlow
-            if (highGlow) {
-                root.setBackgroundResource(R.drawable.bg_green_glow)
-                tvBadge.text = getString(R.string.status_glow_active)
+    private fun setupButtons() {
+        binding.btnRecord.setOnClickListener {
+            if (activeRecording != null) stopVideoRecording() else startVideoRecording()
+        }
+        binding.btnPip.setOnClickListener { enterPipWindow() }
+        binding.btnOptical.setOnClickListener {
+            isOpticalRedActive = !isOpticalRedActive
+            updateOpticalOverlay()
+        }
+        binding.btnTorch.setOnClickListener {
+            val cam = camera ?: return@setOnClickListener
+            if (!cam.cameraInfo.hasFlashUnit()) {
+                Toast.makeText(this, "Esta lente no tiene flash", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            isTorchEnabled = !isTorchEnabled
+            cam.cameraControl.enableTorch(isTorchEnabled)
+            binding.btnTorch.alpha = if (isTorchEnabled) 1.0f else 0.75f
+        }
+        binding.btnSwitchCam.setOnClickListener {
+            if (activeRecording != null) {
+                Toast.makeText(this, "Deten la grabacion para cambiar de lente", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+                CameraSelector.LENS_FACING_FRONT
             } else {
-                root.setBackgroundColor(ContextCompat.getColor(this, R.color.green_primary))
-                tvBadge.text = "VERDE SOLIDO ACTIVO"
+                CameraSelector.LENS_FACING_BACK
+            }
+            isTorchEnabled = false
+            startCamera()
+        }
+    }
+
+    private fun updateOpticalOverlay() {
+        val visible = if (isOpticalRedActive) View.VISIBLE else View.GONE
+        binding.opticalOverlay.visibility = visible
+        binding.tvOpticalHint.visibility = visible
+        binding.btnOptical.text = getString(
+            if (isOpticalRedActive) R.string.btn_optical_off else R.string.btn_optical_on
+        )
+        if (activeRecording == null) {
+            binding.tvStatus.text = getString(
+                if (isOpticalRedActive) R.string.status_optical else R.string.status_ready
+            )
+            binding.statusDot.setBackgroundColor(
+                getColor(if (isOpticalRedActive) R.color.optical_red_bright else R.color.accent_cyan)
+            )
+        }
+    }
+
+    private fun startCamera() {
+        val providerFuture = ProcessCameraProvider.getInstance(this)
+        providerFuture.addListener({
+            val provider = providerFuture.get()
+            val preview = Preview.Builder().build().also {
+                it.setSurfaceProvider(binding.previewView.surfaceProvider)
+            }
+            val recorder = Recorder.Builder()
+                .setQualitySelector(QualitySelector.from(Quality.HD))
+                .build()
+            videoCapture = VideoCapture.withOutput(recorder)
+            val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
+            try {
+                provider.unbindAll()
+                camera = provider.bindToLifecycle(this, selector, preview, videoCapture)
+            } catch (ex: Exception) {
+                Toast.makeText(this, "Error camara: ${ex.message}", Toast.LENGTH_SHORT).show()
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun startVideoRecording() {
+        val capture = videoCapture ?: return
+        val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(System.currentTimeMillis())
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "Camtwo_$name")
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Camtwo")
+        }
+        val options = MediaStoreOutputOptions.Builder(
+            contentResolver,
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        ).setContentValues(values).build()
+
+        val serviceIntent = Intent(this, RecordingService::class.java).apply {
+            action = RecordingService.ACTION_START
+        }
+        ContextCompat.startForegroundService(this, serviceIntent)
+
+        var pending = capture.output.prepareRecording(this, options)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            pending = pending.withAudioEnabled()
+        }
+
+        activeRecording = pending.start(ContextCompat.getMainExecutor(this)) { event ->
+            when (event) {
+                is VideoRecordEvent.Start -> {
+                    secondsElapsed = 0L
+                    binding.tvTimer.text = "00:00"
+                    timerHandler.postDelayed(timerRunnable, 1000L)
+                    binding.btnRecord.text = getString(R.string.btn_record_stop)
+                    binding.tvStatus.text = getString(R.string.status_recording)
+                    binding.statusDot.setBackgroundColor(getColor(R.color.accent_red_rec))
+                }
+                is VideoRecordEvent.Finalize -> {
+                    timerHandler.removeCallbacks(timerRunnable)
+                    activeRecording = null
+                    stopService(Intent(this, RecordingService::class.java))
+                    binding.btnRecord.text = getString(R.string.btn_record_start)
+                    updateOpticalOverlay()
+                    if (!event.hasError()) {
+                        Toast.makeText(this, "Video guardado en Movies/Camtwo", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
+    }
+
+    private fun stopVideoRecording() {
+        activeRecording?.stop()
+        activeRecording = null
+    }
+
+    private fun enterPipWindow() {
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(9, 16))
+                .build()
+            enterPictureInPictureMode(params)
+        } else {
+            Toast.makeText(this, "PiP no soportado", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (activeRecording != null) enterPipWindow()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        val vis = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
+        binding.topHud.visibility = vis
+        binding.bottomControlsCard.visibility = vis
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        timerHandler.removeCallbacks(timerRunnable)
+        activeRecording?.stop()
+        stopService(Intent(this, RecordingService::class.java))
     }
 }
