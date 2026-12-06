@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res/res-auto" android:id="@+id/rootContainer" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg_primary">
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/rootContainer" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg_primary">
     <androidx.camera.view.PreviewView android:id="@+id/previewView" android:layout_width="match_parent" android:layout_height="match_parent" app:scaleType="fillCenter" />
     <FrameLayout android:id="@+id/opticalOverlay" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/optical_red_overlay" android:visibility="gone">
         <View android:id="@+id/opticalReticle" android:layout_width="180dp" android:layout_height="180dp" android:layout_gravity="center" android:background="@drawable/bg_optical_reticle" />
